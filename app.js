@@ -72,13 +72,15 @@
       Accept: 'application/vnd.github+json',
       'X-GitHub-Api-Version': '2022-11-28'
     }, options.headers || {});
-    return fetch(url, Object.assign({}, options, { headers: headers }));
+    // GitHub API 的 GET 响应会被浏览器缓存（约 60 秒），
+    // 缓存了旧的 sha 会导致后续 PUT 报 409，所以强制禁用缓存。
+    return fetch(url, Object.assign({ cache: 'no-store' }, options, { headers: headers }));
   }
 
   async function getFileApi(name) {
     var path = DATA_PATH + '/' + name;
     var res = await apiFetch(
-      API_BASE + '/repos/' + OWNER + '/' + REPO + '/contents/' + encodeURI(path) + '?ref=' + encodeURIComponent(BRANCH)
+      API_BASE + '/repos/' + OWNER + '/' + REPO + '/contents/' + encodeURI(path) + '?ref=' + encodeURIComponent(BRANCH) + '&_=' + Date.now()
     );
     if (res.status === 404) return null;
     if (!res.ok) throw new Error('读取失败 (' + res.status + ')');
@@ -105,7 +107,16 @@
 
   async function writeFile(name, text, message) {
     var existing = await getFileApi(name);
-    return putFileApi(name, text, message, existing ? existing.sha : undefined);
+    try {
+      return await putFileApi(name, text, message, existing ? existing.sha : undefined);
+    } catch (err) {
+      // 409：拿到的 sha 已过期（例如另一个标签页刚写入），重新取一次再试。
+      if (/409|does not match/i.test(err.message || '')) {
+        var fresh = await getFileApi(name);
+        return putFileApi(name, text, message, fresh ? fresh.sha : undefined);
+      }
+      throw err;
+    }
   }
 
   async function readFile(name) {
