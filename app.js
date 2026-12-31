@@ -42,6 +42,32 @@
     d.setMonth(d.getMonth() + delta);
     return dateToStr(d).slice(0, 7);
   }
+  function parseYearMonth(input) {
+    var s = String(input || '').trim();
+    if (!s) return null;
+    s = s.replace(/年/g, '-').replace(/月/g, '').replace(/[\/.．]/g, '-').replace(/\s+/g, '');
+    var m;
+    if ((m = s.match(/^(\d{4})-(\d{1,2})$/))) {
+      var y = Number(m[1]), mo = Number(m[2]);
+      if (y >= 2000 && y <= 2100 && mo >= 1 && mo <= 12) return { year: y, month: mo };
+      return null;
+    }
+    if ((m = s.match(/^(\d{4})(\d{2})$/))) {
+      var y2 = Number(m[1]), mo2 = Number(m[2]);
+      if (y2 >= 2000 && y2 <= 2100 && mo2 >= 1 && mo2 <= 12) return { year: y2, month: mo2 };
+      return null;
+    }
+    if ((m = s.match(/^(\d{4})-?$/))) {
+      var y3 = Number(m[1]);
+      if (y3 >= 2000 && y3 <= 2100) return { year: y3, month: null };
+      return null;
+    }
+    return null;
+  }
+  function setCalendarMonth(year, month) {
+    state.calendarMonth = year + '-' + pad(month);
+    renderCalendar();
+  }
 
   // ---------- base64 ----------
   function encodeB64(str) {
@@ -436,7 +462,37 @@
 
     var title = document.createElement('div');
     title.className = 'cal-title';
-    title.textContent = first.getFullYear() + '年' + (first.getMonth() + 1) + '月';
+
+    var yearSel = document.createElement('select');
+    yearSel.className = 'cal-select';
+    yearSel.setAttribute('aria-label', '选择年份');
+    for (var y = 2000; y <= 2100; y++) {
+      var yo = document.createElement('option');
+      yo.value = String(y);
+      yo.textContent = y + '年';
+      yearSel.appendChild(yo);
+    }
+    yearSel.value = String(first.getFullYear());
+    yearSel.addEventListener('change', function () {
+      setCalendarMonth(Number(yearSel.value), first.getMonth() + 1);
+    });
+
+    var monthSel = document.createElement('select');
+    monthSel.className = 'cal-select';
+    monthSel.setAttribute('aria-label', '选择月份');
+    for (var mo = 1; mo <= 12; mo++) {
+      var moe = document.createElement('option');
+      moe.value = String(mo);
+      moe.textContent = mo + '月';
+      monthSel.appendChild(moe);
+    }
+    monthSel.value = String(first.getMonth() + 1);
+    monthSel.addEventListener('change', function () {
+      setCalendarMonth(Number(yearSel.value), Number(monthSel.value));
+    });
+
+    title.appendChild(yearSel);
+    title.appendChild(monthSel);
 
     var next = document.createElement('button');
     next.type = 'button';
@@ -452,6 +508,43 @@
     head.appendChild(title);
     head.appendChild(next);
     root.appendChild(head);
+
+    // 输入年月跳转
+    var jump = document.createElement('div');
+    jump.className = 'cal-jump';
+
+    var jumpInput = document.createElement('input');
+    jumpInput.type = 'text';
+    jumpInput.className = 'cal-jump-input';
+    jumpInput.placeholder = '输入年月，如 2026-12';
+    jumpInput.setAttribute('aria-label', '输入年月');
+
+    var jumpBtn = document.createElement('button');
+    jumpBtn.type = 'button';
+    jumpBtn.className = 'cal-jump-btn';
+    jumpBtn.textContent = '跳转';
+
+    function doJump() {
+      var parsed = parseYearMonth(jumpInput.value);
+      if (!parsed) {
+        showToast('请输入如 2026-12 或 2026年12月', true);
+        return;
+      }
+      var month = parsed.month || (first.getMonth() + 1);
+      setCalendarMonth(parsed.year, month);
+    }
+
+    jumpBtn.addEventListener('click', doJump);
+    jumpInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        doJump();
+      }
+    });
+
+    jump.appendChild(jumpInput);
+    jump.appendChild(jumpBtn);
+    root.appendChild(jump);
 
     var week = document.createElement('div');
     week.className = 'cal-week';
