@@ -1,0 +1,643 @@
+/* 每日记 — 纯静态站点 + GitHub Contents API 存储 */
+(function () {
+  'use strict';
+
+  // ---------- 配置 ----------
+  var CFG = window.JOURNAL_CONFIG || {};
+  var OWNER = CFG.owner || 'turkeyca';
+  var REPO = CFG.repo || 'journal';
+  var BRANCH = CFG.branch || 'main';
+  var DATA_PATH = CFG.dataPath || 'data';
+
+  var API_BASE = 'https://api.github.com';
+  var TOKEN_KEY = 'journal.github.token';
+  var THEME_KEY = 'journal.theme';
+  var LOCAL_PREFIX = 'journal.local.';
+
+  function $(sel, root) { return (root || document).querySelector(sel); }
+
+  // ---------- 日期 ----------
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function dateToStr(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function todayStr() { return dateToStr(new Date()); }
+  function parseDate(s) {
+    var p = String(s).split('-').map(Number);
+    return new Date(p[0], (p[1] || 1) - 1, p[2] || 1);
+  }
+  function addDays(s, delta) {
+    var d = parseDate(s);
+    d.setDate(d.getDate() + delta);
+    return dateToStr(d);
+  }
+  var WEEKDAYS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+  function normDate(d) { return typeof d === 'string' ? d : (d && d.date ? d.date : ''); }
+  function isDateStr(s) { return /^\d{4}-\d{2}-\d{2}$/.test(s); }
+
+  // ---------- base64 ----------
+  function encodeB64(str) {
+    var bytes = new TextEncoder().encode(str);
+    var bin = '';
+    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+  function decodeB64(b64) {
+    var clean = b64.replace(/\s/g, '');
+    var bin = atob(clean);
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+
+  // ---------- 状态 ----------
+  var state = {
+    index: { days: [] },
+    date: todayStr(),
+    record: null,
+    noteDirty: false,
+    chain: Promise.resolve()
+  };
+
+  // ---------- token ----------
+  function getToken() { return localStorage.getItem(TOKEN_KEY) || ''; }
+  function setToken(t) {
+    if (t) localStorage.setItem(TOKEN_KEY, t);
+    else localStorage.removeItem(TOKEN_KEY);
+  }
+
+  // ---------- GitHub API ----------
+  function apiFetch(url, options) {
+    options = options || {};
+    var headers = Object.assign({
+      Authorization: 'Bearer ' + getToken(),
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28'
+    }, options.headers || {});
+    return fetch(url, Object.assign({}, options, { headers: headers }));
+  }
+
+  async function getFileApi(name) {
+    var path = DATA_PATH + '/' + name;
+    var res = await apiFetch(
+      API_BASE + '/repos/' + OWNER + '/' + REPO + '/contents/' + encodeURI(path) + '?ref=' + encodeURIComponent(BRANCH)
+    );
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error('读取失败 (' + res.status + ')');
+    var data = await res.json();
+    return { text: decodeB64(data.content || ''), sha: data.sha };
+  }
+
+  async function putFileApi(name, text, message, sha) {
+    var path = DATA_PATH + '/' + name;
+    var body = { message: message, content: encodeB64(text), branch: BRANCH };
+    if (sha) body.sha = sha;
+    var res = await apiFetch(API_BASE + '/repos/' + OWNER + '/' + REPO + '/contents/' + encodeURI(path), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) {
+      var detail = '';
+      try { detail = (await res.json()).message || ''; } catch (e) {}
+      throw new Error('写入失败 (' + res.status + ')' + (detail ? '：' + detail : ''));
+    }
+    return res.json();
+  }
+
+  async function writeFile(name, text, message) {
+    var existing = await getFileApi(name);
+    return putFileApi(name, text, message, existing ? existing.sha : undefined);
+  }
+
+  async function readFile(name) {
+    if (getToken()) {
+      try {
+        return await getFileApi(name);
+      } catch (err) {
+        console.warn('API 读取失败，回退到静态文件：', err);
+      }
+    }
+    var res = await fetch('data/' + name + '?t=' + Date.now(), { cache: 'no-store' });
+    if (!res.ok) return null;
+    return { text: await res.text(), sha: null };
+  }
+
+  // ---------- 本地存储（无 token 时） ----------
+  function localKey(date) { return LOCAL_PREFIX + date; }
+  function readLocal(date) {
+    try { return JSON.parse(localStorage.getItem(localKey(date)) || 'null'); } catch (e) { return null; }
+  }
+  function writeLocal(date, rec) {
+    try { localStorage.setItem(localKey(date), JSON.stringify(rec)); } catch (e) {}
+  }
+  function readLocalIndex() {
+    try { return JSON.parse(localStorage.getItem(LOCAL_PREFIX + 'index') || 'null'); } catch (e) { return null; }
+  }
+  function writeLocalIndex(idx) {
+    try { localStorage.setItem(LOCAL_PREFIX + 'index', JSON.stringify(idx)); } catch (e) {}
+  }
+
+  // ---------- 数据 ----------
+  function normalizeRecord(rec, date) {
+    var r = rec && typeof rec === 'object' ? rec : {};
+    var todos = Array.isArray(r.todos) ? r.todos.map(function (t) {
+      if (typeof t === 'string') return { text: t, done: false };
+      return { text: String((t && t.text) || ''), done: !!(t && t.done) };
+    }) : [];
+    var done = Array.isArray(r.done) ? r.done.map(function (t) {
+      return String(typeof t === 'string' ? t : ((t && t.text) || ''));
+    }) : [];
+    return {
+      date: date,
+      todos: todos,
+      done: done,
+      note: typeof r.note === 'string' ? r.note : ''
+    };
+  }
+
+  async function loadIndex() {
+    var idx = { days: [] };
+    var f = await readFile('index.json');
+    if (f) {
+      try {
+        var parsed = JSON.parse(f.text);
+        if (parsed && Array.isArray(parsed.days)) idx = parsed;
+      } catch (e) {}
+    }
+    if (!getToken()) {
+      var localIdx = readLocalIndex();
+      if (localIdx && Array.isArray(localIdx.days)) {
+        var map = {};
+        idx.days.forEach(function (d) { map[normDate(d)] = d; });
+        localIdx.days.forEach(function (d) { map[normDate(d)] = d; });
+        idx.days = Object.keys(map).map(function (k) { return map[k]; });
+      }
+    }
+    idx.days.sort(function (a, b) { return normDate(b).localeCompare(normDate(a)); });
+    return idx;
+  }
+
+  async function loadDay(date) {
+    var rec = null;
+    if (!getToken()) rec = readLocal(date);
+    if (!rec) {
+      var f = await readFile(date + '.json');
+      if (f) {
+        try { rec = JSON.parse(f.text); } catch (e) {}
+      }
+    }
+    return normalizeRecord(rec, date);
+  }
+
+  function summarize(rec) {
+    return {
+      date: rec.date,
+      todoTotal: rec.todos.length,
+      todoDone: rec.todos.filter(function (t) { return t.done; }).length,
+      doneCount: rec.done.length,
+      hasNote: rec.note.trim().length > 0
+    };
+  }
+
+  function mergeIndex(idx, summary) {
+    var date = summary.date;
+    idx.days = idx.days.filter(function (d) { return normDate(d) !== date; });
+    idx.days.push(summary);
+    idx.days.sort(function (a, b) { return normDate(b).localeCompare(normDate(a)); });
+  }
+
+  async function persistDay(rec) {
+    if (!rec) return;
+    var summary = summarize(rec);
+    if (!getToken()) {
+      writeLocal(rec.date, rec);
+      mergeIndex(state.index, summary);
+      writeLocalIndex(state.index);
+      setStatus('local');
+      renderTimeline();
+      return;
+    }
+    setStatus('saving');
+    await writeFile(rec.date + '.json', JSON.stringify(rec, null, 2) + '\n', '更新 ' + rec.date);
+    mergeIndex(state.index, summary);
+    await writeFile('index.json', JSON.stringify(state.index, null, 2) + '\n', '更新索引 ' + rec.date);
+    setStatus('saved');
+    renderTimeline();
+  }
+
+  function persist(rec) {
+    var snapshot = rec || state.record;
+    var run = async function () {
+      try {
+        await persistDay(snapshot);
+        return true;
+      } catch (err) {
+        setStatus('error');
+        showToast(err.message || '保存失败', true);
+        return false;
+      }
+    };
+    state.chain = state.chain.then(run, run);
+    return state.chain;
+  }
+
+  // ---------- 渲染 ----------
+  function renderDate() {
+    var d = parseDate(state.date);
+    $('#dateMain').textContent = (d.getMonth() + 1) + '月' + d.getDate() + '日';
+    $('#dateSub').textContent = d.getFullYear() + '年 · ' + WEEKDAYS[d.getDay()];
+    $('#todayBtn').hidden = state.date === todayStr();
+  }
+
+  function renderTodos() {
+    var ul = $('#todoList');
+    var todos = state.record.todos;
+    ul.innerHTML = '';
+    if (!todos.length) {
+      var empty = document.createElement('li');
+      empty.className = 'empty';
+      empty.textContent = '还没有待办，添加一条开始今天。';
+      ul.appendChild(empty);
+    } else {
+      todos.forEach(function (todo, index) {
+        var li = document.createElement('li');
+        li.className = 'item' + (todo.done ? ' is-done' : '');
+
+        var label = document.createElement('label');
+        label.className = 'check';
+        var input = document.createElement('input');
+        input.type = 'checkbox';
+        input.checked = !!todo.done;
+        input.addEventListener('change', function () {
+          todo.done = input.checked;
+          renderTodos();
+          persist();
+        });
+        var box = document.createElement('span');
+        box.className = 'box';
+        label.appendChild(input);
+        label.appendChild(box);
+
+        var text = document.createElement('span');
+        text.className = 'item-text';
+        text.textContent = todo.text;
+
+        var del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'del';
+        del.title = '删除';
+        del.textContent = '×';
+        del.addEventListener('click', function () {
+          todos.splice(index, 1);
+          renderTodos();
+          persist();
+        });
+
+        li.appendChild(label);
+        li.appendChild(text);
+        li.appendChild(del);
+        ul.appendChild(li);
+      });
+    }
+    var doneCount = todos.filter(function (t) { return t.done; }).length;
+    $('#todoCount').textContent = doneCount + ' / ' + todos.length;
+  }
+
+  function renderDone() {
+    var ul = $('#doneList');
+    var list = state.record.done;
+    ul.innerHTML = '';
+    if (!list.length) {
+      var empty = document.createElement('li');
+      empty.className = 'empty';
+      empty.textContent = '还没有记录完成事项。';
+      ul.appendChild(empty);
+    } else {
+      list.forEach(function (text, index) {
+        var li = document.createElement('li');
+        li.className = 'item';
+
+        var tick = document.createElement('span');
+        tick.className = 'tick';
+        tick.textContent = '✓';
+
+        var span = document.createElement('span');
+        span.className = 'item-text';
+        span.textContent = text;
+
+        var del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'del';
+        del.title = '删除';
+        del.textContent = '×';
+        del.addEventListener('click', function () {
+          list.splice(index, 1);
+          renderDone();
+          persist();
+        });
+
+        li.appendChild(tick);
+        li.appendChild(span);
+        li.appendChild(del);
+        ul.appendChild(li);
+      });
+    }
+    $('#doneCount').textContent = String(list.length);
+  }
+
+  function renderNote() {
+    var ta = $('#noteInput');
+    if (document.activeElement !== ta || !state.noteDirty) {
+      ta.value = state.record.note;
+    }
+  }
+
+  function renderTimeline() {
+    var ul = $('#timeline');
+    ul.innerHTML = '';
+    var days = state.index.days.slice().sort(function (a, b) {
+      return normDate(b).localeCompare(normDate(a));
+    });
+    if (!days.length) {
+      var empty = document.createElement('li');
+      empty.className = 'empty';
+      empty.textContent = '还没有记录，写下第一天吧。';
+      ul.appendChild(empty);
+      return;
+    }
+    days.forEach(function (d) {
+      var date = normDate(d);
+      if (!isDateStr(date)) return;
+      var dd = parseDate(date);
+      var li = document.createElement('li');
+      li.className = 'tl-item' + (date === state.date ? ' is-active' : '');
+
+      var dateEl = document.createElement('span');
+      dateEl.className = 'tl-date';
+      dateEl.textContent = (dd.getMonth() + 1) + '月' + dd.getDate() + '日';
+
+      var metaEl = document.createElement('span');
+      metaEl.className = 'tl-meta';
+      var parts = [];
+      if (d && d.todoTotal) parts.push((d.todoDone || 0) + '/' + d.todoTotal + ' 待办');
+      if (d && d.doneCount) parts.push('完成 ' + d.doneCount);
+      if (d && d.hasNote) parts.push('有心得');
+      metaEl.textContent = parts.join(' · ') || '记录';
+
+      li.appendChild(dateEl);
+      li.appendChild(metaEl);
+      li.addEventListener('click', function () { navigate(date); });
+      ul.appendChild(li);
+    });
+  }
+
+  function renderConnection() {
+    var el = $('#connStatus');
+    if (getToken()) {
+      el.textContent = '已连接';
+      el.className = 'conn is-on';
+    } else {
+      el.textContent = '本地模式';
+      el.className = 'conn';
+    }
+    $('#syncBanner').hidden = !!getToken();
+  }
+
+  function renderAll() {
+    renderDate();
+    renderTodos();
+    renderDone();
+    renderNote();
+    renderTimeline();
+    renderConnection();
+  }
+
+  // ---------- 状态提示 ----------
+  function setStatus(s) {
+    var el = $('#noteStatus');
+    if (!el) return;
+    var map = {
+      saving: '保存中…',
+      saved: '已保存',
+      local: '已保存到本机',
+      error: '保存失败',
+      dirty: '有未保存的修改'
+    };
+    el.textContent = map[s] || '';
+    el.className = 'status' + (s ? ' is-' + s : '');
+  }
+
+  var toastTimer = null;
+  function showToast(msg, isError) {
+    var el = $('#toast');
+    el.textContent = msg;
+    el.className = 'toast show' + (isError ? ' error' : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.className = 'toast'; }, 2600);
+  }
+
+  // ---------- 导航 ----------
+  async function flushNote() {
+    if (!state.noteDirty) return true;
+    state.noteDirty = false;
+    var ok = await persist();
+    if (!ok) state.noteDirty = true;
+    return ok;
+  }
+
+  async function navigate(date, opts) {
+    opts = opts || {};
+    if (!date) return;
+    if (date === state.date && !opts.force) return;
+    var ok = await flushNote();
+    if (!ok) {
+      showToast('心得保存失败，已取消切换', true);
+      return;
+    }
+    await state.chain;
+    state.date = date;
+    state.record = await loadDay(date);
+    state.noteDirty = false;
+    if (!opts.noHash) {
+      try { history.replaceState(null, '', '#' + date); } catch (e) {}
+    }
+    renderAll();
+  }
+
+  async function saveNote() {
+    if (!state.noteDirty) {
+      showToast('没有需要保存的修改');
+      return;
+    }
+    var dateAtSave = state.record.date;
+    state.noteDirty = false;
+    var ok = await persist();
+    if (!ok && state.record && state.record.date === dateAtSave) {
+      state.noteDirty = true;
+      setStatus('dirty');
+    }
+  }
+
+  // ---------- 主题 ----------
+  function applyTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    try { localStorage.setItem(THEME_KEY, theme); } catch (e) {}
+    var btn = $('#themeToggle');
+    if (btn) btn.textContent = theme === 'dark' ? '☀' : '☾';
+  }
+  function toggleTheme() {
+    var cur = document.documentElement.getAttribute('data-theme') || 'light';
+    applyTheme(cur === 'dark' ? 'light' : 'dark');
+  }
+  function applyInitialTheme() {
+    var stored = null;
+    try { stored = localStorage.getItem(THEME_KEY); } catch (e) {}
+    var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    applyTheme(stored || (prefersDark ? 'dark' : 'light'));
+  }
+
+  // ---------- 设置 ----------
+  async function testConnection() {
+    var res = await apiFetch(API_BASE + '/repos/' + OWNER + '/' + REPO);
+    if (res.ok) return;
+    if (res.status === 401) throw new Error('Token 无效或已过期');
+    if (res.status === 404) throw new Error('找不到仓库 ' + OWNER + '/' + REPO + '，请检查 config.js');
+    if (res.status === 403) throw new Error('权限不足，请确认 token 有 Contents 读写权限');
+    throw new Error('请求失败 (' + res.status + ')');
+  }
+
+  function openSettings() {
+    var dialog = $('#settingsDialog');
+    $('#tokenInput').value = getToken();
+    var msg = $('#settingsMsg');
+    msg.textContent = '';
+    msg.className = 'dialog-msg';
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
+  }
+  function closeSettings() {
+    var dialog = $('#settingsDialog');
+    if (typeof dialog.close === 'function') dialog.close();
+    else dialog.removeAttribute('open');
+  }
+
+  // ---------- 事件 ----------
+  function bindEvents() {
+    $('#prevDay').addEventListener('click', function () { navigate(addDays(state.date, -1)); });
+    $('#nextDay').addEventListener('click', function () { navigate(addDays(state.date, 1)); });
+    $('#todayBtn').addEventListener('click', function () { navigate(todayStr()); });
+    $('#themeToggle').addEventListener('click', toggleTheme);
+    $('#settingsBtn').addEventListener('click', openSettings);
+    $('#bannerSettingsBtn').addEventListener('click', openSettings);
+
+    $('#todoForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var input = $('#todoInput');
+      var text = input.value.trim();
+      if (!text) return;
+      state.record.todos.push({ text: text, done: false });
+      input.value = '';
+      renderTodos();
+      persist();
+    });
+
+    $('#doneForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var input = $('#doneInput');
+      var text = input.value.trim();
+      if (!text) return;
+      state.record.done.push(text);
+      input.value = '';
+      renderDone();
+      persist();
+    });
+
+    var note = $('#noteInput');
+    note.addEventListener('input', function () {
+      state.record.note = note.value;
+      state.noteDirty = true;
+      setStatus('dirty');
+    });
+    note.addEventListener('blur', function () {
+      if (state.noteDirty) saveNote();
+    });
+    $('#saveNoteBtn').addEventListener('click', saveNote);
+
+    document.addEventListener('keydown', function (e) {
+      if ((e.metaKey || e.ctrlKey) && String(e.key).toLowerCase() === 's') {
+        e.preventDefault();
+        saveNote();
+      }
+    });
+
+    $('#tokenForm').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var t = $('#tokenInput').value.trim();
+      var msg = $('#settingsMsg');
+      if (!t) {
+        msg.textContent = '请输入 token';
+        msg.className = 'dialog-msg err';
+        return;
+      }
+      var prev = getToken();
+      setToken(t);
+      msg.textContent = '正在验证…';
+      msg.className = 'dialog-msg';
+      try {
+        await testConnection();
+        msg.textContent = '连接成功 ✓';
+        msg.className = 'dialog-msg ok';
+        showToast('已连接 GitHub');
+        renderConnection();
+        state.index = await loadIndex();
+        state.record = await loadDay(state.date);
+        state.noteDirty = false;
+        renderAll();
+      } catch (err) {
+        setToken(prev);
+        msg.textContent = '连接失败：' + err.message;
+        msg.className = 'dialog-msg err';
+      }
+    });
+
+    $('#tokenClearBtn').addEventListener('click', function () {
+      setToken('');
+      $('#tokenInput').value = '';
+      var msg = $('#settingsMsg');
+      msg.textContent = '已清除 token，当前为本地模式。';
+      msg.className = 'dialog-msg';
+      renderConnection();
+    });
+
+    $('#settingsCloseBtn').addEventListener('click', closeSettings);
+  }
+
+  // ---------- 启动 ----------
+  async function boot() {
+    applyInitialTheme();
+    var label = $('#repoLabel');
+    if (label) label.textContent = OWNER + '/' + REPO + ' · ' + BRANCH + ' · ' + DATA_PATH;
+    var link = $('#repoLink');
+    if (link) link.href = 'https://github.com/' + OWNER + '/' + REPO;
+    bindEvents();
+    try {
+      state.index = await loadIndex();
+      var initial = todayStr();
+      var hash = '';
+      try { hash = decodeURIComponent(location.hash.replace(/^#/, '')); } catch (e) {}
+      if (isDateStr(hash)) initial = hash;
+      state.date = initial;
+      state.record = await loadDay(initial);
+      renderAll();
+    } catch (err) {
+      state.record = normalizeRecord(null, state.date);
+      renderAll();
+      showToast('加载失败：' + (err.message || err), true);
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+})();

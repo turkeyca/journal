@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="记录每日待办、今日完成与个人心得。">
+  <title>每日记</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%23c2703d'/%3E%3Ccircle cx='50' cy='50' r='18' fill='white'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark">记</span>
+        <div>
+          <h1>每日记</h1>
+          <p class="brand-sub">待办 · 完成 · 心得</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span class="conn" id="connStatus"></span>
+        <button class="icon-btn" id="themeToggle" type="button" title="切换主题" aria-label="切换主题">☾</button>
+        <button class="icon-btn" id="settingsBtn" type="button" title="设置" aria-label="设置">⚙</button>
+      </div>
+    </header>
+
+    <div id="syncBanner" class="banner" hidden>
+      <span>当前未配置 GitHub Token，修改只会保存在这台电脑的浏览器里。</span>
+      <button class="btn-ghost" id="bannerSettingsBtn" type="button">去设置</button>
+    </div>
+
+    <div class="layout">
+      <main>
+        <section class="hero">
+          <button class="day-nav" id="prevDay" type="button" aria-label="前一天">‹</button>
+          <div class="hero-date">
+            <div class="hero-date-main" id="dateMain"></div>
+            <div class="hero-date-sub" id="dateSub"></div>
+            <button class="today-btn" id="todayBtn" type="button" hidden>回到今天</button>
+          </div>
+          <button class="day-nav" id="nextDay" type="button" aria-label="后一天">›</button>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2>今日待办</h2>
+            <span class="pill" id="todoCount">0 / 0</span>
+          </div>
+          <ul class="list" id="todoList"></ul>
+          <form class="add-row" id="todoForm">
+            <input id="todoInput" type="text" placeholder="添加待办，回车确认" autocomplete="off">
+            <button class="add-btn" type="submit" aria-label="添加待办">＋</button>
+          </form>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2>今日完成</h2>
+            <span class="pill" id="doneCount">0</span>
+          </div>
+          <ul class="list" id="doneList"></ul>
+          <form class="add-row" id="doneForm">
+            <input id="doneInput" type="text" placeholder="记录一件完成的事，回车确认" autocomplete="off">
+            <button class="add-btn" type="submit" aria-label="添加完成事项">＋</button>
+          </form>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2>今日心得</h2>
+            <span class="status" id="noteStatus"></span>
+          </div>
+          <textarea id="noteInput" placeholder="今天有什么想记下来的？"></textarea>
+          <div class="note-actions">
+            <button class="btn-primary" id="saveNoteBtn" type="button">保存心得</button>
+          </div>
+        </section>
+      </main>
+
+      <aside>
+        <section class="card timeline-card">
+          <div class="card-head">
+            <h2>时间线</h2>
+          </div>
+          <ul class="timeline" id="timeline"></ul>
+        </section>
+      </aside>
+    </div>
+
+    <footer class="foot">
+      数据保存在 <a href="https://github.com/turkeyca/journal" id="repoLink" target="_blank" rel="noopener">GitHub</a> · 本地写作，推送即发布
+    </footer>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <dialog class="dialog" id="settingsDialog">
+    <div class="dialog-body">
+      <h3>连接 GitHub</h3>
+      <p>粘贴一个 <strong>Fine-grained personal access token</strong>，只授权当前仓库的 <code>Contents</code> 读写权限。Token 只保存在当前浏览器的 localStorage 中。</p>
+      <form id="tokenForm" autocomplete="off">
+        <label for="tokenInput">Personal Access Token</label>
+        <input id="tokenInput" type="password" placeholder="github_pat_..." autocomplete="off" spellcheck="false">
+        <div class="dialog-msg" id="settingsMsg"></div>
+        <div class="dialog-actions">
+          <button class="btn-ghost" id="tokenClearBtn" type="button">清除</button>
+          <button class="btn-ghost" id="settingsCloseBtn" type="button">关闭</button>
+          <button class="btn-primary" id="tokenSaveBtn" type="submit">测试并保存</button>
+        </div>
+      </form>
+      <div class="dialog-meta">
+        仓库：<code id="repoLabel"></code><br>
+        未配置 Token 时，内容只保存在本机浏览器，不会同步。
+      </div>
+    </div>
+  </dialog>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
