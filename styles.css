@@ -201,8 +201,14 @@ body::before {
     grid-template-areas:
       "quote"
       "main"
-      "side";
+      "side"
+      "interview";
   }
+
+  /* 手机端：把访谈记录从「铭言」下方拆出来，单独排到页面最底部 */
+  .quote-rail { display: contents; }
+  .quote-card { grid-area: quote; }
+  .interview-card { grid-area: interview; }
 }
 
 /* ---------- 句子展示 ---------- */
