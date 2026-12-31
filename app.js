@@ -32,6 +32,16 @@
   var WEEKDAYS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
   function normDate(d) { return typeof d === 'string' ? d : (d && d.date ? d.date : ''); }
   function isDateStr(s) { return /^\d{4}-\d{2}-\d{2}$/.test(s); }
+  function monthOf(dateStr) { return dateStr.slice(0, 7); }
+  function monthFirst(ym) {
+    var p = ym.split('-').map(Number);
+    return new Date(p[0], p[1] - 1, 1);
+  }
+  function shiftMonth(ym, delta) {
+    var d = monthFirst(ym);
+    d.setMonth(d.getMonth() + delta);
+    return dateToStr(d).slice(0, 7);
+  }
 
   // ---------- base64 ----------
   function encodeB64(str) {
@@ -52,6 +62,7 @@
   var state = {
     index: { days: [] },
     date: todayStr(),
+    calendarMonth: todayStr().slice(0, 7),
     record: null,
     noteDirty: false,
     chain: Promise.resolve()
@@ -225,6 +236,7 @@
       writeLocalIndex(state.index);
       setStatus('local');
       renderTimeline();
+      renderCalendar();
       return;
     }
     setStatus('saving');
@@ -233,6 +245,7 @@
     await writeFile('index.json', JSON.stringify(state.index, null, 2) + '\n', '更新索引 ' + rec.date);
     setStatus('saved');
     renderTimeline();
+    renderCalendar();
   }
 
   function persist(rec) {
@@ -401,6 +414,89 @@
     });
   }
 
+  function renderCalendar() {
+    var root = $('#calendar');
+    if (!root) return;
+
+    var first = monthFirst(state.calendarMonth);
+    root.innerHTML = '';
+
+    var head = document.createElement('div');
+    head.className = 'cal-head';
+
+    var prev = document.createElement('button');
+    prev.type = 'button';
+    prev.className = 'cal-nav';
+    prev.setAttribute('aria-label', '上个月');
+    prev.textContent = '‹';
+    prev.addEventListener('click', function () {
+      state.calendarMonth = shiftMonth(state.calendarMonth, -1);
+      renderCalendar();
+    });
+
+    var title = document.createElement('div');
+    title.className = 'cal-title';
+    title.textContent = first.getFullYear() + '年' + (first.getMonth() + 1) + '月';
+
+    var next = document.createElement('button');
+    next.type = 'button';
+    next.className = 'cal-nav';
+    next.setAttribute('aria-label', '下个月');
+    next.textContent = '›';
+    next.addEventListener('click', function () {
+      state.calendarMonth = shiftMonth(state.calendarMonth, 1);
+      renderCalendar();
+    });
+
+    head.appendChild(prev);
+    head.appendChild(title);
+    head.appendChild(next);
+    root.appendChild(head);
+
+    var week = document.createElement('div');
+    week.className = 'cal-week';
+    ['一', '二', '三', '四', '五', '六', '日'].forEach(function (w) {
+      var s = document.createElement('span');
+      s.textContent = w;
+      week.appendChild(s);
+    });
+    root.appendChild(week);
+
+    var records = {};
+    state.index.days.forEach(function (d) {
+      var ds = normDate(d);
+      if (ds) records[ds] = true;
+    });
+
+    var grid = document.createElement('div');
+    grid.className = 'cal-grid';
+    var offset = (first.getDay() + 6) % 7; // 一周从周一开始
+    var start = new Date(first);
+    start.setDate(first.getDate() - offset);
+    var today = todayStr();
+
+    for (var i = 0; i < 42; i++) {
+      var d = new Date(start);
+      d.setDate(start.getDate() + i);
+      var ds = dateToStr(d);
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cal-day';
+      if (d.getMonth() !== first.getMonth()) btn.classList.add('is-outside');
+      if (ds === today) btn.classList.add('is-today');
+      if (ds === state.date) btn.classList.add('is-selected');
+      if (records[ds]) btn.classList.add('has-record');
+      btn.textContent = String(d.getDate());
+      btn.title = ds;
+      btn.setAttribute('aria-label', ds);
+      (function (dateStr) {
+        btn.addEventListener('click', function () { navigate(dateStr); });
+      })(ds);
+      grid.appendChild(btn);
+    }
+    root.appendChild(grid);
+  }
+
   function renderConnection() {
     var el = $('#connStatus');
     if (getToken()) {
@@ -419,6 +515,7 @@
     renderDone();
     renderNote();
     renderTimeline();
+    renderCalendar();
     renderConnection();
   }
 
@@ -466,6 +563,7 @@
     }
     await state.chain;
     state.date = date;
+    state.calendarMonth = monthOf(date);
     state.record = await loadDay(date);
     state.noteDirty = false;
     if (!opts.noHash) {
@@ -536,6 +634,7 @@
     $('#prevDay').addEventListener('click', function () { navigate(addDays(state.date, -1)); });
     $('#nextDay').addEventListener('click', function () { navigate(addDays(state.date, 1)); });
     $('#todayBtn').addEventListener('click', function () { navigate(todayStr()); });
+    $('#calTodayBtn').addEventListener('click', function () { navigate(todayStr()); });
     $('#themeToggle').addEventListener('click', toggleTheme);
     $('#settingsBtn').addEventListener('click', openSettings);
     $('#bannerSettingsBtn').addEventListener('click', openSettings);
@@ -637,6 +736,7 @@
       try { hash = decodeURIComponent(location.hash.replace(/^#/, '')); } catch (e) {}
       if (isDateStr(hash)) initial = hash;
       state.date = initial;
+      state.calendarMonth = monthOf(initial);
       state.record = await loadDay(initial);
       renderAll();
     } catch (err) {
