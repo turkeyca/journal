@@ -481,6 +481,85 @@
     syncIndexFromCurrent({ calendar: false });
   }
 
+  // 删除心得时的粒子消散效果：每 2px 取样卡片颜色，从右至左散开，向右上飘动并淡出
+  function parseRgbColor(str) {
+    var m = String(str || '').match(/rgba?\(([^)]+)\)/);
+    if (!m) return [200, 200, 200];
+    var p = m[1].split(',').map(function (s) { return parseFloat(s.trim()); });
+    return [p[0] || 0, p[1] || 0, p[2] || 0];
+  }
+
+  function dissolveCard(el, onDone) {
+    var rect = el.getBoundingClientRect();
+    if (!rect.width || !rect.height) { onDone(); return; }
+
+    var cs = window.getComputedStyle(el);
+    var bgRgb = parseRgbColor(cs.backgroundColor);
+    var edgeRgb = parseRgbColor(cs.borderTopColor || cs.borderColor || cs.backgroundColor);
+    var bgStyle = 'rgb(' + bgRgb[0] + ',' + bgRgb[1] + ',' + bgRgb[2] + ')';
+    var edgeStyle = 'rgb(' + edgeRgb[0] + ',' + edgeRgb[1] + ',' + edgeRgb[2] + ')';
+
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var canvas = document.createElement('canvas');
+    canvas.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:9999;';
+    canvas.width = Math.floor(window.innerWidth * dpr);
+    canvas.height = Math.floor(window.innerHeight * dpr);
+    document.body.appendChild(canvas);
+
+    var ctx = canvas.getContext('2d');
+    ctx.scale(dpr, dpr);
+
+    // 每隔 2px 取样一次卡片颜色
+    var STEP = 2;
+    var particles = [];
+    for (var y = 0; y < rect.height; y += STEP) {
+      for (var x = 0; x < rect.width; x += STEP) {
+        var isEdge = x < 1.5 || y < 1.5 || x > rect.width - 1.5 || y > rect.height - 1.5;
+        particles.push({
+          x0: rect.left + x + Math.random() * 0.6,
+          y0: rect.top + y + Math.random() * 0.6,
+          style: isEdge ? edgeStyle : bgStyle,
+          // 从右至左依次散开
+          delay: ((rect.width - x) / rect.width) * 260 + Math.random() * 40,
+          vx: 0.05 + Math.random() * 0.07,    // 向右
+          vy: -(0.07 + Math.random() * 0.10), // 向上
+          life: 650 + Math.random() * 450
+        });
+      }
+    }
+    particles.sort(function (a, b) {
+      return a.style < b.style ? -1 : (a.style > b.style ? 1 : 0);
+    });
+
+    var start = performance.now();
+    function frame(now) {
+      var elapsed = now - start;
+      ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      var alive = 0;
+      var lastStyle = '';
+      for (var i = 0; i < particles.length; i++) {
+        var p = particles[i];
+        var t = elapsed - p.delay;
+        if (t < 0) { alive++; continue; }
+        if (t > p.life) continue;
+        alive++;
+        var k = t / p.life;
+        var px = p.x0 + p.vx * t + 0.00004 * t * t;
+        var py = p.y0 + p.vy * t - 0.00006 * t * t;
+        if (p.style !== lastStyle) { ctx.fillStyle = p.style; lastStyle = p.style; }
+        ctx.globalAlpha = 1 - k;
+        ctx.fillRect(px, py, 2, 2);
+      }
+      if (alive > 0) {
+        requestAnimationFrame(frame);
+      } else {
+        canvas.remove();
+        onDone();
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+
   function renderNotes() {
     var list = $('#noteList');
     if (!list) return;
@@ -519,10 +598,25 @@
         del.title = '删除';
         del.textContent = '×';
         del.addEventListener('click', function () {
-          notes.splice(index, 1);
-          renderNotes();
-          syncIndexFromCurrent();
-          persist();
+          if (li.dataset.dissolving) return;
+          li.dataset.dissolving = '1';
+
+          var dateAtDelete = state.record.date;
+          var finish = function () {
+            if (!state.record || state.record.date !== dateAtDelete) return;
+            var idx = notes.indexOf(note);
+            if (idx >= 0) notes.splice(idx, 1);
+            renderNotes();
+            syncIndexFromCurrent();
+            persist();
+          };
+
+          var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          if (reduce) { finish(); return; }
+
+          li.style.opacity = '0';
+          li.style.pointerEvents = 'none';
+          dissolveCard(li, finish);
         });
 
         head.appendChild(tagInput);
