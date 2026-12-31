@@ -5,8 +5,14 @@
       "todoTotal": 3,
       "todoDone": 0,
       "doneCount": 0,
-      "hasNote": false
+      "hasNote": true
     }
   ],
-  "notes": []
+  "notes": [
+    {
+      "date": "2026-12-31",
+      "text": "不要用情绪对抗事物发展的节奏",
+      "tag": ""
+    }
+  ]
 }
