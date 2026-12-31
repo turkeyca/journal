@@ -31,6 +31,19 @@
     </div>
 
     <div class="layout">
+      <aside class="quote-rail">
+        <section class="card quote-card">
+          <div class="card-head">
+            <h2>句子</h2>
+            <button class="cal-today-btn" id="quoteNextBtn" type="button">换一句</button>
+          </div>
+          <div class="quote-box" id="quoteBox" title="点击查看当天">
+            <p class="quote-text" id="quoteText">还没有记录句子</p>
+            <div class="quote-meta" id="quoteMeta"></div>
+          </div>
+        </section>
+      </aside>
+
       <main>
         <section class="hero">
           <button class="day-nav" id="prevDay" type="button" aria-label="前一天">‹</button>
@@ -66,19 +79,26 @@
           </form>
         </section>
 
-        <section class="card">
+        <section class="card note-card">
           <div class="card-head">
             <h2>今日心得</h2>
-            <span class="status" id="noteStatus"></span>
+            <div class="head-right">
+              <span class="pill" id="noteCount">0</span>
+              <span class="status" id="noteStatus"></span>
+            </div>
           </div>
-          <textarea id="noteInput" placeholder="今天有什么想记下来的？"></textarea>
-          <div class="note-actions">
-            <button class="btn-primary" id="saveNoteBtn" type="button">保存心得</button>
-          </div>
+          <ul class="note-list" id="noteList"></ul>
+          <form class="note-composer" id="noteForm">
+            <textarea id="noteInput" rows="2" placeholder="写下一句心得或收藏的句子…（Enter 添加，Shift+Enter 换行）"></textarea>
+            <div class="note-composer-row">
+              <input id="noteTagInput" type="text" placeholder="标签，如 金句" autocomplete="off">
+              <button class="btn-primary" type="submit">添加</button>
+            </div>
+          </form>
         </section>
       </main>
 
-      <aside>
+      <aside class="side-rail">
         <section class="card calendar-card">
           <div class="card-head">
             <h2>日历</h2>

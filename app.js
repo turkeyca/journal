@@ -91,6 +91,7 @@
     calendarMonth: todayStr().slice(0, 7),
     record: null,
     noteDirty: false,
+    currentQuote: null,
     chain: Promise.resolve()
   };
 
@@ -194,11 +195,22 @@
     var done = Array.isArray(r.done) ? r.done.map(function (t) {
       return String(typeof t === 'string' ? t : ((t && t.text) || ''));
     }) : [];
+    var notes = [];
+    if (Array.isArray(r.notes)) {
+      notes = r.notes.map(function (n) {
+        if (typeof n === 'string') return { text: n, tag: '' };
+        return { text: String((n && n.text) || ''), tag: String((n && n.tag) || '') };
+      });
+    } else if (typeof r.note === 'string' && r.note.trim()) {
+      // 兼容旧数据：单条 note 字符串
+      notes = [{ text: r.note, tag: '' }];
+    }
+    notes = notes.filter(function (n) { return n.text.trim().length > 0; });
     return {
       date: date,
       todos: todos,
       done: done,
-      note: typeof r.note === 'string' ? r.note : ''
+      notes: notes
     };
   }
 
@@ -213,11 +225,21 @@
     }
     if (!getToken()) {
       var localIdx = readLocalIndex();
-      if (localIdx && Array.isArray(localIdx.days)) {
-        var map = {};
-        idx.days.forEach(function (d) { map[normDate(d)] = d; });
-        localIdx.days.forEach(function (d) { map[normDate(d)] = d; });
-        idx.days = Object.keys(map).map(function (k) { return map[k]; });
+      if (localIdx) {
+        if (Array.isArray(localIdx.days)) {
+          var map = {};
+          idx.days.forEach(function (d) { map[normDate(d)] = d; });
+          localIdx.days.forEach(function (d) { map[normDate(d)] = d; });
+          idx.days = Object.keys(map).map(function (k) { return map[k]; });
+        }
+        if (Array.isArray(localIdx.notes)) {
+          var localDates = {};
+          localIdx.notes.forEach(function (n) { localDates[n.date] = true; });
+          idx.notes = (Array.isArray(idx.notes) ? idx.notes : []).filter(function (n) {
+            return !localDates[n.date];
+          });
+          localIdx.notes.forEach(function (n) { idx.notes.push(n); });
+        }
       }
     }
     idx.days.sort(function (a, b) { return normDate(b).localeCompare(normDate(a)); });
@@ -236,13 +258,28 @@
     return normalizeRecord(rec, date);
   }
 
+  // 旧版索引没有 notes 字段时，从各天文件里补全历史句子（一次性）
+  async function hydrateNotesFromDays() {
+    var days = state.index.days.map(function (d) { return normDate(d); }).filter(isDateStr);
+    var notes = [];
+    for (var i = 0; i < days.length; i++) {
+      try {
+        var rec = await loadDay(days[i]);
+        rec.notes.forEach(function (n) {
+          if (n.text.trim()) notes.push({ date: days[i], text: n.text, tag: n.tag || '' });
+        });
+      } catch (e) {}
+    }
+    state.index.notes = notes;
+  }
+
   function summarize(rec) {
     return {
       date: rec.date,
       todoTotal: rec.todos.length,
       todoDone: rec.todos.filter(function (t) { return t.done; }).length,
       doneCount: rec.done.length,
-      hasNote: rec.note.trim().length > 0
+      hasNote: rec.notes.some(function (n) { return n.text.trim().length > 0; })
     };
   }
 
@@ -253,13 +290,24 @@
     idx.days.sort(function (a, b) { return normDate(b).localeCompare(normDate(a)); });
   }
 
+  function syncNotesForDate(rec) {
+    if (!Array.isArray(state.index.notes)) state.index.notes = [];
+    var notes = state.index.notes.filter(function (n) { return n.date !== rec.date; });
+    rec.notes.forEach(function (n) {
+      if (n.text && n.text.trim()) notes.push({ date: rec.date, text: n.text, tag: n.tag || '' });
+    });
+    state.index.notes = notes;
+  }
+
   // 先按当前记录更新内存索引并刷新时间线/日历，让界面立即响应；
   // 真正的网络保存随后在后台进行。
   function syncIndexFromCurrent(opts) {
     if (!state.record) return;
     mergeIndex(state.index, summarize(state.record));
+    syncNotesForDate(state.record);
     renderTimeline();
     if (!opts || opts.calendar !== false) renderCalendar();
+    refreshQuoteIfNeeded();
   }
 
   async function persistDay(rec) {
@@ -403,11 +451,81 @@
     $('#doneCount').textContent = String(list.length);
   }
 
-  function renderNote() {
-    var ta = $('#noteInput');
-    if (document.activeElement !== ta || !state.noteDirty) {
-      ta.value = state.record.note;
+  function markNotesDirty() {
+    state.noteDirty = true;
+    setStatus('dirty');
+    syncIndexFromCurrent({ calendar: false });
+  }
+
+  function renderNotes() {
+    var list = $('#noteList');
+    if (!list) return;
+    var notes = state.record.notes;
+    list.innerHTML = '';
+
+    if (!notes.length) {
+      var empty = document.createElement('li');
+      empty.className = 'empty';
+      empty.textContent = '还没有心得，写下第一条。';
+      list.appendChild(empty);
+    } else {
+      notes.forEach(function (note, index) {
+        var li = document.createElement('li');
+        li.className = 'note-item';
+
+        var head = document.createElement('div');
+        head.className = 'note-item-head';
+
+        var tagInput = document.createElement('input');
+        tagInput.type = 'text';
+        tagInput.className = 'note-tag';
+        tagInput.placeholder = '标签，如 金句';
+        tagInput.value = note.tag || '';
+        tagInput.addEventListener('input', function () {
+          note.tag = tagInput.value;
+          markNotesDirty();
+        });
+        tagInput.addEventListener('blur', function () {
+          if (state.noteDirty) saveNote();
+        });
+
+        var del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'del note-del';
+        del.title = '删除';
+        del.textContent = '×';
+        del.addEventListener('click', function () {
+          notes.splice(index, 1);
+          renderNotes();
+          syncIndexFromCurrent();
+          persist();
+        });
+
+        head.appendChild(tagInput);
+        head.appendChild(del);
+
+        var ta = document.createElement('textarea');
+        ta.className = 'note-text';
+        ta.rows = 2;
+        ta.placeholder = '写下一句心得或收藏的句子…';
+        ta.value = note.text;
+        ta.addEventListener('input', function () {
+          note.text = ta.value;
+          markNotesDirty();
+        });
+        ta.addEventListener('blur', function () {
+          if (state.noteDirty) saveNote();
+        });
+
+        li.appendChild(head);
+        li.appendChild(ta);
+        list.appendChild(li);
+      });
     }
+
+    var count = notes.filter(function (n) { return n.text.trim().length > 0; }).length;
+    var countEl = $('#noteCount');
+    if (countEl) countEl.textContent = String(count);
   }
 
   function renderTimeline() {
@@ -599,6 +717,66 @@
     root.appendChild(grid);
   }
 
+  // ---------- 历史句子展示 ----------
+  var quoteTimer = null;
+  var quoteSeq = 0;
+
+  function getQuotePool() {
+    var all = (state.index.notes || []).filter(function (n) { return n.text && n.text.trim(); });
+    // 优先展示带标签的句子；没有带标签的就展示全部
+    var tagged = all.filter(function (n) { return n.tag && n.tag.trim(); });
+    return tagged.length ? tagged : all;
+  }
+
+  function renderQuote(animate) {
+    var box = $('#quoteBox');
+    var textEl = $('#quoteText');
+    var metaEl = $('#quoteMeta');
+    if (!box || !textEl || !metaEl) return;
+
+    var pool = getQuotePool();
+    var seq = ++quoteSeq;
+
+    function apply() {
+      if (seq !== quoteSeq) return;
+      if (!pool.length) {
+        state.currentQuote = null;
+        textEl.textContent = '还没有记录句子';
+        metaEl.textContent = '';
+        box.classList.remove('is-fading');
+        return;
+      }
+      var pick = pool[Math.floor(Math.random() * pool.length)];
+      if (pool.length > 1 && state.currentQuote &&
+          pick.text === state.currentQuote.text && pick.date === state.currentQuote.date) {
+        pick = pool[(pool.indexOf(pick) + 1) % pool.length];
+      }
+      state.currentQuote = pick;
+      textEl.textContent = pick.text;
+      metaEl.textContent = (pick.tag ? '#' + pick.tag + ' · ' : '') + pick.date;
+      box.classList.remove('is-fading');
+    }
+
+    if (animate === false) {
+      apply();
+      return;
+    }
+    box.classList.add('is-fading');
+    setTimeout(apply, 260);
+  }
+
+  function refreshQuoteIfNeeded() {
+    var pool = getQuotePool();
+    if ((!state.currentQuote && pool.length) || (state.currentQuote && !pool.length)) {
+      renderQuote(false);
+    }
+  }
+
+  function startQuoteRotation() {
+    if (quoteTimer) clearInterval(quoteTimer);
+    quoteTimer = setInterval(function () { renderQuote(true); }, 9000);
+  }
+
   function renderConnection() {
     var el = $('#connStatus');
     if (getToken()) {
@@ -615,9 +793,10 @@
     renderDate();
     renderTodos();
     renderDone();
-    renderNote();
+    renderNotes();
     renderTimeline();
     renderCalendar();
+    refreshQuoteIfNeeded();
     renderConnection();
   }
 
@@ -776,18 +955,36 @@
       persist();
     });
 
-    var note = $('#noteInput');
-    note.addEventListener('input', function () {
-      state.record.note = note.value;
-      state.noteDirty = true;
-      setStatus('dirty');
-      // 只更新时间线摘要（“有心得”），不必每次按键重建日历
-      syncIndexFromCurrent({ calendar: false });
+    $('#noteForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var ta = $('#noteInput');
+      var tagInput = $('#noteTagInput');
+      var text = ta.value.trim();
+      if (!text) return;
+      state.record.notes.push({ text: text, tag: tagInput.value.trim() });
+      ta.value = '';
+      tagInput.value = '';
+      state.noteDirty = false;
+      renderNotes();
+      syncIndexFromCurrent();
+      persist();
+      ta.focus();
     });
-    note.addEventListener('blur', function () {
-      if (state.noteDirty) saveNote();
+
+    $('#noteInput').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        $('#noteForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      }
     });
-    $('#saveNoteBtn').addEventListener('click', saveNote);
+
+    $('#quoteBox').addEventListener('click', function () {
+      if (state.currentQuote && state.currentQuote.date) navigate(state.currentQuote.date);
+    });
+    $('#quoteNextBtn').addEventListener('click', function (e) {
+      e.stopPropagation();
+      renderQuote(true);
+    });
 
     document.addEventListener('keydown', function (e) {
       if ((e.metaKey || e.ctrlKey) && String(e.key).toLowerCase() === 's') {
@@ -848,6 +1045,10 @@
     bindEvents();
     try {
       state.index = await loadIndex();
+      if (!Array.isArray(state.index.notes)) {
+        state.index.notes = [];
+        await hydrateNotesFromDays();
+      }
       var initial = todayStr();
       var hash = '';
       try { hash = decodeURIComponent(location.hash.replace(/^#/, '')); } catch (e) {}
@@ -861,6 +1062,7 @@
       renderAll();
       showToast('加载失败：' + (err.message || err), true);
     }
+    startQuoteRotation();
   }
 
   if (document.readyState === 'loading') {
