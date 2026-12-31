@@ -665,6 +665,17 @@
     renderAll();
   }
 
+  function goToday() {
+    var t = todayStr();
+    state.calendarMonth = monthOf(t);
+    if (state.date === t) {
+      // 选中日期已经是今天，只需把日历翻回本月
+      renderCalendar();
+    } else {
+      navigate(t);
+    }
+  }
+
   async function saveNote() {
     if (!state.noteDirty) {
       showToast('没有需要保存的修改');
@@ -726,8 +737,8 @@
   function bindEvents() {
     $('#prevDay').addEventListener('click', function () { navigate(addDays(state.date, -1)); });
     $('#nextDay').addEventListener('click', function () { navigate(addDays(state.date, 1)); });
-    $('#todayBtn').addEventListener('click', function () { navigate(todayStr()); });
-    $('#calTodayBtn').addEventListener('click', function () { navigate(todayStr()); });
+    $('#todayBtn').addEventListener('click', goToday);
+    $('#calTodayBtn').addEventListener('click', goToday);
     $('#themeToggle').addEventListener('click', toggleTheme);
     $('#settingsBtn').addEventListener('click', openSettings);
     $('#bannerSettingsBtn').addEventListener('click', openSettings);
