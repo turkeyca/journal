@@ -898,6 +898,12 @@ body::before {
   color: var(--accent);
 }
 
+a.cal-today-btn {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
 /* ---------- 时间线 ---------- */
 .timeline { margin-top: 6px; }
 
