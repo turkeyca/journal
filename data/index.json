@@ -1,6 +1,13 @@
 {
   "days": [
     {
+      "date": "2027-01-01",
+      "todoTotal": 1,
+      "todoDone": 0,
+      "doneCount": 0,
+      "hasNote": false
+    },
+    {
       "date": "2026-12-31",
       "todoTotal": 3,
       "todoDone": 0,
