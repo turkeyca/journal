@@ -4,6 +4,10 @@
     {
       "text": "加油",
       "done": false
+    },
+    {
+      "text": "充电",
+      "done": false
     }
   ],
   "done": [],
