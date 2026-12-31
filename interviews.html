@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="记录每一次沟通：访谈人、时间、工作与内容。">
+  <title>访谈记录 · 每日记</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%23c2703d'/%3E%3Ccircle cx='50' cy='50' r='18' fill='white'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="interviews.css">
+</head>
+<body class="iv-page">
+  <div class="iv-app">
+    <header class="iv-top">
+      <a class="iv-back" href="index.html">← 每日记</a>
+      <button class="iv-theme" id="ivThemeBtn" type="button" aria-label="切换主题">☾</button>
+    </header>
+
+    <header class="iv-head">
+      <div>
+        <h1 class="iv-title">访谈记录</h1>
+        <p class="iv-count" id="ivCount"></p>
+      </div>
+      <button class="iv-add-btn" id="ivAddBtn" type="button">＋ 新增访谈</button>
+    </header>
+
+    <div class="iv-msg" id="ivPageMsg"></div>
+    <div class="iv-list" id="ivList"></div>
+  </div>
+
+  <dialog class="dialog" id="ivDialog">
+    <div class="dialog-body">
+      <h3>新增访谈</h3>
+      <form id="ivForm" class="iv-form" autocomplete="off">
+        <label for="ivName">访谈人姓名 *</label>
+        <input id="ivName" type="text" required>
+
+        <div class="iv-form-row">
+          <div>
+            <label for="ivTime">时间</label>
+            <input id="ivTime" type="datetime-local">
+          </div>
+          <div>
+            <label for="ivWork">工作 / 职业</label>
+            <input id="ivWork" type="text" placeholder="如 产品经理">
+          </div>
+        </div>
+
+        <label for="ivCompany">公司 / 机构</label>
+        <input id="ivCompany" type="text">
+
+        <label for="ivTopic">主题</label>
+        <input id="ivTopic" type="text" placeholder="这次聊了什么">
+
+        <label for="ivContent">访谈内容</label>
+        <textarea id="ivContent" placeholder="记录这次沟通的要点、收获、待跟进…"></textarea>
+
+        <div class="iv-msg" id="ivMsg"></div>
+        <div class="dialog-actions">
+          <button class="btn-ghost" id="ivCancelBtn" type="button">取消</button>
+          <button class="btn-primary" id="ivSaveBtn" type="submit">保存</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <script src="config.js"></script>
+  <script src="interviews-store.js"></script>
+  <script src="interviews.js"></script>
+</body>
+</html>

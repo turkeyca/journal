@@ -193,7 +193,6 @@ body::before {
       "quote quote"
       "main side";
   }
-  .quote-card { position: static; }
 }
 
 @media (max-width: 880px) {
@@ -208,8 +207,6 @@ body::before {
 
 /* ---------- 句子展示 ---------- */
 .quote-card {
-  position: sticky;
-  top: 20px;
   overflow: hidden;
   background: linear-gradient(160deg, var(--surface), var(--surface-2));
 }
@@ -256,6 +253,41 @@ body::before {
 @media (max-width: 1100px) {
   .quote-box { min-height: 80px; }
   .quote-box::before { font-size: 34px; }
+}
+
+/* ---------- 首页访谈记录卡片 ---------- */
+.iv-home-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+}
+
+.iv-home-item {
+  padding: 9px 6px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background .12s;
+}
+
+.iv-home-item:hover { background: var(--surface-2); }
+
+.iv-home-item + .iv-home-item { border-top: 1px solid var(--border); border-radius: 0; }
+
+.iv-home-name {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.iv-home-meta {
+  margin-top: 1px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.iv-home-empty {
+  padding: 8px 2px;
+  color: var(--muted);
+  font-size: 13px;
 }
 
 /* ---------- 日期 ---------- */

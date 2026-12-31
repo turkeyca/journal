@@ -811,6 +811,71 @@
     quoteTimer = setInterval(function () { renderQuote(true); }, 9000);
   }
 
+  // ---------- 首页访谈记录 ----------
+  async function loadInterviewsForHome() {
+    var text = '';
+    if (!getToken()) {
+      try { text = localStorage.getItem('journal.local.interviews') || ''; } catch (e) {}
+    }
+    if (!text) {
+      var f = await readFile('interviews.json');
+      if (f) text = f.text;
+    }
+    if (!text) return [];
+    try {
+      var parsed = JSON.parse(text);
+      return parsed && Array.isArray(parsed.interviews) ? parsed.interviews : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function renderHomeInterviews(list) {
+    var ul = $('#ivHomeList');
+    if (!ul) return;
+    ul.innerHTML = '';
+    var sorted = list.slice().sort(function (a, b) {
+      var ta = (a && (a.time || a.createdAt)) || '';
+      var tb = (b && (b.time || b.createdAt)) || '';
+      return String(tb).localeCompare(String(ta));
+    });
+    if (!sorted.length) {
+      var empty = document.createElement('li');
+      empty.className = 'iv-home-empty';
+      empty.textContent = '还没有访谈记录';
+      ul.appendChild(empty);
+      return;
+    }
+    sorted.slice(0, 3).forEach(function (it) {
+      var li = document.createElement('li');
+      li.className = 'iv-home-item';
+
+      var name = document.createElement('div');
+      name.className = 'iv-home-name';
+      name.textContent = (it && it.name) || '未命名';
+
+      var meta = document.createElement('div');
+      meta.className = 'iv-home-meta';
+      var bits = [];
+      if (it && it.work) bits.push(it.work);
+      if (it && it.time) bits.push(String(it.time).slice(0, 10));
+      meta.textContent = bits.join(' · ');
+
+      li.appendChild(name);
+      li.appendChild(meta);
+      li.addEventListener('click', function () {
+        location.href = 'interview.html?id=' + encodeURIComponent((it && it.id) || '');
+      });
+      ul.appendChild(li);
+    });
+  }
+
+  async function refreshHomeInterviews() {
+    try {
+      renderHomeInterviews(await loadInterviewsForHome());
+    } catch (e) {}
+  }
+
   function renderConnection() {
     var el = $('#connStatus');
     if (getToken()) {
@@ -1096,8 +1161,13 @@
       renderAll();
       showToast('加载失败：' + (err.message || err), true);
     }
+    await refreshHomeInterviews();
     startQuoteRotation();
   }
+
+  window.addEventListener('pageshow', function (e) {
+    if (e.persisted) refreshHomeInterviews();
+  });
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', boot);

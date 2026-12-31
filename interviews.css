@@ -1,0 +1,299 @@
+/* 访谈记录：列表页与详情页 */
+body.iv-page {
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+body.iv-page::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(900px 520px at 12% 6%, rgba(194, 112, 61, .16), transparent 60%),
+    radial-gradient(760px 480px at 88% 8%, rgba(91, 123, 181, .12), transparent 58%),
+    radial-gradient(900px 620px at 50% 106%, rgba(107, 143, 78, .10), transparent 62%);
+}
+
+.iv-app {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 26px 22px 70px;
+}
+
+.iv-app-narrow { max-width: 780px; }
+
+.iv-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 22px;
+}
+
+.iv-back {
+  padding: 7px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13.5px;
+  text-decoration: none;
+  transition: all .15s;
+}
+
+.iv-back:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.iv-theme {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 16px;
+  cursor: pointer;
+  transition: all .15s;
+}
+
+.iv-theme:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.iv-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.iv-title {
+  margin: 0;
+  font-family: Georgia, "Songti SC", "Noto Serif SC", serif;
+  font-size: clamp(28px, 5vw, 42px);
+  font-weight: 600;
+  letter-spacing: .1em;
+}
+
+.iv-count {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  letter-spacing: .06em;
+}
+
+.iv-add-btn {
+  flex: none;
+  padding: 9px 18px;
+  border: none;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-family: inherit;
+  font-size: 13.5px;
+  cursor: pointer;
+  transition: all .15s;
+}
+
+.iv-add-btn:hover { background: var(--accent-2); }
+
+.iv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.iv-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color .15s, transform .15s, box-shadow .15s;
+}
+
+.iv-card:hover {
+  border-color: var(--accent-2);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 26px rgba(60, 50, 30, .10);
+}
+
+.iv-card-name {
+  font-size: 16.5px;
+  font-weight: 650;
+  letter-spacing: .01em;
+}
+
+.iv-card-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.iv-card-row span { position: relative; }
+
+.iv-card-row span + span::before {
+  content: "·";
+  position: absolute;
+  left: -9px;
+  color: var(--muted);
+  opacity: .6;
+}
+
+.iv-card-topic {
+  margin-top: 2px;
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.6;
+  opacity: .86;
+}
+
+.iv-empty {
+  padding: 50px 16px;
+  border: 1px dashed var(--border);
+  border-radius: 18px;
+  color: var(--muted);
+  font-size: 14px;
+  text-align: center;
+}
+
+.iv-empty p { margin: 0 0 14px; }
+
+/* ---------- 详情 ---------- */
+.iv-detail {
+  padding: 28px 30px;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.iv-detail-name {
+  margin: 0 0 4px;
+  font-family: Georgia, "Songti SC", "Noto Serif SC", serif;
+  font-size: clamp(28px, 5vw, 44px);
+  font-weight: 600;
+  letter-spacing: .06em;
+}
+
+.iv-detail-sub {
+  margin-bottom: 22px;
+  color: var(--muted);
+  font-size: 13px;
+  letter-spacing: .04em;
+}
+
+.iv-detail-grid {
+  display: grid;
+  grid-template-column: 64px minmax(0, 1fr);
+  gap: 12px 16px;
+  margin-bottom: 22px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.iv-detail-label {
+  color: var(--muted);
+  font-size: 12.5px;
+  letter-spacing: .04em;
+}
+
+.iv-detail-value {
+  font-size: 14px;
+  word-break: break-word;
+}
+
+.iv-detail-content {
+  margin-top: 6px;
+  padding-top: 16px;
+  border-top: 1px dashed var(--border);
+  font-size: 14.5px;
+  line-height: 1.85;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.iv-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 26px;
+}
+
+/* ---------- 表单 ---------- */
+.iv-form label {
+  display: block;
+  margin: 12px 0 5px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.iv-form label:first-child { margin-top: 0; }
+
+.iv-form input,
+.iv-form textarea {
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14px;
+  outline: none;
+  transition: all .15s;
+}
+
+.iv-form input:focus,
+.iv-form textarea:focus {
+  border-color: var(--accent-2);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.iv-form textarea {
+  min-height: 140px;
+  line-height: 1.75;
+  resize: vertical;
+}
+
+.iv-form-row {
+  display: grid;
+  grid-template-column: 1fr 1fr;
+  gap: 12px;
+}
+
+@media (max-width: 560px) {
+  .iv-form-row { grid-template-column: 1fr; }
+}
+
+.iv-msg {
+  min-height: 18px;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.iv-msg.is-error { color: var(--danger); }
+
+@media (max-width: 560px) {
+  .iv-app { padding: 20px 16px 60px; }
+  .iv-detail { padding: 22px 18px; }
+  .iv-detail-grid { grid-template-column: 56px minmax(0, 1fr); }
+}
