@@ -34,11 +34,11 @@
       <aside class="quote-rail">
         <section class="card quote-card">
           <div class="card-head">
-            <h2>句子</h2>
+            <h2>铭言</h2>
             <button class="cal-today-btn" id="quoteNextBtn" type="button">换一句</button>
           </div>
           <div class="quote-box" id="quoteBox" title="点击查看当天">
-            <p class="quote-text" id="quoteText">还没有记录句子</p>
+            <p class="quote-text" id="quoteText">还没有「铭言」</p>
             <div class="quote-meta" id="quoteMeta"></div>
           </div>
         </section>
@@ -91,7 +91,7 @@
           <form class="note-composer" id="noteForm">
             <textarea id="noteInput" rows="2" placeholder="写下一句心得或收藏的句子…（Enter 添加，Shift+Enter 换行）"></textarea>
             <div class="note-composer-row">
-              <input id="noteTagInput" type="text" placeholder="标签，如 金句" autocomplete="off">
+              <select id="noteTagInput" aria-label="选择标签"></select>
               <button class="btn-primary" type="submit">添加</button>
             </div>
           </form>

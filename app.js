@@ -8,6 +8,8 @@
   var REPO = CFG.repo || 'journal';
   var BRANCH = CFG.branch || 'main';
   var DATA_PATH = CFG.dataPath || 'data';
+  var PRESET_TAGS = (Array.isArray(CFG.tags) && CFG.tags.length) ? CFG.tags : ['心得', '铭言', '摘抄', '灵感'];
+  var QUOTE_TAG = CFG.quoteTag || '铭言';
 
   var API_BASE = 'https://api.github.com';
   var TOKEN_KEY = 'journal.github.token';
@@ -15,6 +17,28 @@
   var LOCAL_PREFIX = 'journal.local.';
 
   function $(sel, root) { return (root || document).querySelector(sel); }
+
+  // 填充标签下拉框：预设标签 + 当前值（兼容历史上自定义的标签）
+  function fillTagSelect(sel, current, includeEmpty) {
+    if (!sel) return;
+    var value = current == null ? '' : String(current);
+    var tags = PRESET_TAGS.slice();
+    if (value && tags.indexOf(value) === -1) tags.push(value);
+    sel.innerHTML = '';
+    if (includeEmpty) {
+      var empty = document.createElement('option');
+      empty.value = '';
+      empty.textContent = '无标签';
+      sel.appendChild(empty);
+    }
+    tags.forEach(function (tag) {
+      var opt = document.createElement('option');
+      opt.value = tag;
+      opt.textContent = tag;
+      sel.appendChild(opt);
+    });
+    sel.value = value || (includeEmpty ? '' : (PRESET_TAGS[0] || ''));
+  }
 
   // ---------- 日期 ----------
   function pad(n) { return String(n).padStart(2, '0'); }
@@ -476,14 +500,14 @@
         var head = document.createElement('div');
         head.className = 'note-item-head';
 
-        var tagInput = document.createElement('input');
-        tagInput.type = 'text';
+        var tagInput = document.createElement('select');
         tagInput.className = 'note-tag';
-        tagInput.placeholder = '标签，如 金句';
-        tagInput.value = note.tag || '';
-        tagInput.addEventListener('input', function () {
+        tagInput.setAttribute('aria-label', '选择标签');
+        fillTagSelect(tagInput, note.tag || '', true);
+        tagInput.addEventListener('change', function () {
           note.tag = tagInput.value;
           markNotesDirty();
+          saveNote();
         });
         tagInput.addEventListener('blur', function () {
           if (state.noteDirty) saveNote();
@@ -722,10 +746,9 @@
   var quoteSeq = 0;
 
   function getQuotePool() {
-    var all = (state.index.notes || []).filter(function (n) { return n.text && n.text.trim(); });
-    // 优先展示带标签的句子；没有带标签的就展示全部
-    var tagged = all.filter(function (n) { return n.tag && n.tag.trim(); });
-    return tagged.length ? tagged : all;
+    return (state.index.notes || []).filter(function (n) {
+      return n.text && n.text.trim() && n.tag && n.tag.trim() === QUOTE_TAG;
+    });
   }
 
   function renderQuote(animate) {
@@ -741,7 +764,7 @@
       if (seq !== quoteSeq) return;
       if (!pool.length) {
         state.currentQuote = null;
-        textEl.textContent = '还没有记录句子';
+        textEl.textContent = '还没有「' + QUOTE_TAG + '」';
         metaEl.textContent = '';
         box.classList.remove('is-fading');
         return;
@@ -765,9 +788,20 @@
     setTimeout(apply, 260);
   }
 
+  function quoteStillInPool() {
+    if (!state.currentQuote) return false;
+    return getQuotePool().some(function (n) {
+      return n.date === state.currentQuote.date &&
+        n.text === state.currentQuote.text &&
+        (n.tag || '') === (state.currentQuote.tag || '');
+    });
+  }
+
   function refreshQuoteIfNeeded() {
     var pool = getQuotePool();
-    if ((!state.currentQuote && pool.length) || (state.currentQuote && !pool.length)) {
+    if (!state.currentQuote) {
+      if (pool.length) renderQuote(false);
+    } else if (!quoteStillInPool()) {
       renderQuote(false);
     }
   }
@@ -961,9 +995,8 @@
       var tagInput = $('#noteTagInput');
       var text = ta.value.trim();
       if (!text) return;
-      state.record.notes.push({ text: text, tag: tagInput.value.trim() });
+      state.record.notes.push({ text: text, tag: tagInput.value || '' });
       ta.value = '';
-      tagInput.value = '';
       state.noteDirty = false;
       renderNotes();
       syncIndexFromCurrent();
@@ -1043,6 +1076,7 @@
     var link = $('#repoLink');
     if (link) link.href = 'https://github.com/' + OWNER + '/' + REPO;
     bindEvents();
+    fillTagSelect($('#noteTagInput'), PRESET_TAGS[0] || '', true);
     try {
       state.index = await loadIndex();
       if (!Array.isArray(state.index.notes)) {
