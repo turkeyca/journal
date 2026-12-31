@@ -253,12 +253,19 @@
     idx.days.sort(function (a, b) { return normDate(b).localeCompare(normDate(a)); });
   }
 
+  // 先按当前记录更新内存索引并刷新时间线/日历，让界面立即响应；
+  // 真正的网络保存随后在后台进行。
+  function syncIndexFromCurrent(opts) {
+    if (!state.record) return;
+    mergeIndex(state.index, summarize(state.record));
+    renderTimeline();
+    if (!opts || opts.calendar !== false) renderCalendar();
+  }
+
   async function persistDay(rec) {
     if (!rec) return;
-    var summary = summarize(rec);
     if (!getToken()) {
       writeLocal(rec.date, rec);
-      mergeIndex(state.index, summary);
       writeLocalIndex(state.index);
       setStatus('local');
       renderTimeline();
@@ -267,7 +274,6 @@
     }
     setStatus('saving');
     await writeFile(rec.date + '.json', JSON.stringify(rec, null, 2) + '\n', '更新 ' + rec.date);
-    mergeIndex(state.index, summary);
     await writeFile('index.json', JSON.stringify(state.index, null, 2) + '\n', '更新索引 ' + rec.date);
     setStatus('saved');
     renderTimeline();
@@ -320,6 +326,7 @@
         input.addEventListener('change', function () {
           todo.done = input.checked;
           renderTodos();
+          syncIndexFromCurrent();
           persist();
         });
         var box = document.createElement('span');
@@ -339,6 +346,7 @@
         del.addEventListener('click', function () {
           todos.splice(index, 1);
           renderTodos();
+          syncIndexFromCurrent();
           persist();
         });
 
@@ -382,6 +390,7 @@
         del.addEventListener('click', function () {
           list.splice(index, 1);
           renderDone();
+          syncIndexFromCurrent();
           persist();
         });
 
@@ -751,6 +760,7 @@
       state.record.todos.push({ text: text, done: false });
       input.value = '';
       renderTodos();
+      syncIndexFromCurrent();
       persist();
     });
 
@@ -762,6 +772,7 @@
       state.record.done.push(text);
       input.value = '';
       renderDone();
+      syncIndexFromCurrent();
       persist();
     });
 
@@ -770,6 +781,8 @@
       state.record.note = note.value;
       state.noteDirty = true;
       setStatus('dirty');
+      // 只更新时间线摘要（“有心得”），不必每次按键重建日历
+      syncIndexFromCurrent({ calendar: false });
     });
     note.addEventListener('blur', function () {
       if (state.noteDirty) saveNote();
