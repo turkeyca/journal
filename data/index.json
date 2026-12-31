@@ -6,7 +6,20 @@
       "todoDone": 0,
       "doneCount": 0,
       "hasNote": false
+    },
+    {
+      "date": "2026-08-01",
+      "todoTotal": 0,
+      "todoDone": 0,
+      "doneCount": 0,
+      "hasNote": true
     }
   ],
-  "notes": []
+  "notes": [
+    {
+      "date": "2026-08-01",
+      "text": "别用情绪去对抗事物本身的发展节奏",
+      "tag": ""
+    }
+  ]
 }
